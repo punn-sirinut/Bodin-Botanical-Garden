@@ -1,0 +1,1758 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>TreeScan — 41-Species Plant AI Classifier</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans Thai -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- TensorFlow.js & Teachable Machine Image Library -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans Thai', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          colors: {
+            forest: {
+              bg: '#121814',
+              card: '#1A221D',
+              border: '#2A342D',
+              hero: '#56A66C',
+              heroDark: '#1B281F',
+              accent: '#65BC7C',
+              muted: '#8E9991',
+              ink: '#F2F5F3',
+              nav: '#202823',
+              navActive: '#2D3A31',
+            },
+            admin: {
+              bg: '#F7F7F3',
+              card: '#F0F0EB',
+              border: '#DFDFD9',
+              green: '#244F2E',
+              greenHover: '#1B3D23',
+              ink: '#1C221E',
+              muted: '#6B726D',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', 'Noto Sans Thai', sans-serif;
+      background-color: #080A09;
+      color: #F2F5F3;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    @keyframes scanBeam {
+      0% { top: 10%; opacity: 0.2; }
+      50% { top: 85%; opacity: 0.95; }
+      100% { top: 10%; opacity: 0.2; }
+    }
+    .animate-scan-beam {
+      animation: scanBeam 2.1s ease-in-out infinite;
+    }
+
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .screen-enter {
+      animation: fadeSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    .reticle-corner {
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      border-color: #56A66C;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      z-index: 15;
+    }
+    .reticle-tl { top: 16px; left: 16px; border-top-width: 2.5px; border-left-width: 2.5px; border-top-left-radius: 4px; }
+    .reticle-tr { top: 16px; right: 16px; border-top-width: 2.5px; border-right-width: 2.5px; border-top-right-radius: 4px; }
+    .reticle-bl { bottom: 16px; left: 16px; border-bottom-width: 2.5px; border-left-width: 2.5px; border-bottom-left-radius: 4px; }
+    .reticle-br { bottom: 16px; right: 16px; border-bottom-width: 2.5px; border-right-width: 2.5px; border-bottom-right-radius: 4px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center sm:py-6 sm:px-4 select-none">
+
+  <!-- Desktop Studio Top Bar -->
+  <div class="hidden sm:flex items-center justify-between w-full max-w-[420px] mb-3 px-2 text-xs text-[#8E9991]">
+    <div class="flex items-center gap-2">
+      <span id="studio-model-dot" class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
+      <span id="studio-screen-label" class="font-medium text-white">Home</span>
+      <span id="studio-state-badge" class="text-[#727D75]">Loading AI...</span>
+    </div>
+    <div class="flex items-center gap-1 bg-[#141916] border border-[#242C27] rounded-full p-1">
+      <button onclick="navigateTo('home')" data-quick="home" class="quick-pill px-2.5 py-1 rounded-full transition text-[11px] font-medium">Home</button>
+      <button onclick="navigateTo('scan')" data-quick="scan" class="quick-pill px-2.5 py-1 rounded-full transition text-[11px] font-medium">Scan</button>
+      <button onclick="navigateTo('result')" data-quick="result" class="quick-pill px-2.5 py-1 rounded-full transition text-[11px] font-medium">Result</button>
+      <button onclick="navigateTo('detail')" data-quick="detail" class="quick-pill px-2.5 py-1 rounded-full transition text-[11px] font-medium">Detail</button>
+      <button onclick="navigateTo('about')" data-quick="about" class="quick-pill px-2.5 py-1 rounded-full transition text-[11px] font-medium">About</button>
+      <button onclick="navigateTo('admin')" data-quick="admin" class="quick-pill px-2.5 py-1 rounded-full transition text-[11px] font-medium">Admin</button>
+    </div>
+  </div>
+
+  <!-- Mobile App Shell -->
+  <main id="app-shell" class="relative w-full sm:w-[412px] h-[100dvh] sm:h-[852px] sm:rounded-[38px] sm:border sm:border-[#252E28] sm:shadow-[0_25px_70px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col bg-[#121814] transition-colors duration-300">
+
+    <!-- Scrollable Screen Viewport -->
+    <div id="screen-container" class="flex-1 overflow-y-auto no-scrollbar relative">
+      <!-- Dynamic Screen Content Injected Here -->
+    </div>
+
+    <!-- Floating Bottom Navigation Pill -->
+    <div id="bottom-nav-wrapper" class="px-5 pb-5 pt-2 pointer-events-none sticky bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-[#121814] via-[#121814]/90 to-transparent">
+      <nav id="bottom-nav" class="pointer-events-auto mx-auto w-full rounded-full bg-[#202823]/95 backdrop-blur-md border border-[#2D3831] p-1.5 flex items-center justify-between shadow-lg">
+        <button onclick="navigateTo('home')" data-nav="home" class="nav-btn flex-1 flex flex-col items-center justify-center py-2 rounded-full transition-all duration-200">
+          <i data-lucide="home" class="w-5 h-5 mb-0.5"></i>
+          <span class="text-[11px] font-medium" data-i18n="nav_home">หน้าหลัก</span>
+        </button>
+        <button onclick="navigateTo('scan')" data-nav="scan" class="nav-btn flex-1 flex flex-col items-center justify-center py-2 rounded-full transition-all duration-200">
+          <i data-lucide="camera" class="w-5 h-5 mb-0.5"></i>
+          <span class="text-[11px] font-medium" data-i18n="nav_scan">สแกน</span>
+        </button>
+        <button onclick="navigateTo('about')" data-nav="about" class="nav-btn flex-1 flex flex-col items-center justify-center py-2 rounded-full transition-all duration-200">
+          <i data-lucide="sparkles" class="w-5 h-5 mb-0.5"></i>
+          <span class="text-[11px] font-medium" data-i18n="nav_about">เกี่ยวกับ</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- In-App Toast Notification -->
+    <div id="app-toast" class="pointer-events-none opacity-0 translate-y-2 transition-all duration-200 absolute top-14 left-4 right-4 z-50 flex justify-center">
+      <div id="app-toast-inner" class="px-4 py-2.5 rounded-2xl text-xs font-medium shadow-xl border backdrop-blur-md flex items-center gap-2 bg-[#1E2922]/95 border-[#3A4D41] text-[#F2F5F3]">
+        <i data-lucide="check-circle-2" class="w-4 h-4 text-[#65BC7C] shrink-0"></i>
+        <span id="app-toast-text">Action completed</span>
+      </div>
+    </div>
+
+    <!-- Modal Overlay -->
+    <div id="modal-backdrop" class="hidden absolute inset-0 z-40 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-4">
+      <div id="modal-card" class="w-full max-w-[376px] rounded-3xl p-5 shadow-2xl border transition-all bg-[#1A221D] border-[#2D3831] text-[#F2F5F3]">
+        <!-- Dynamic Modal Content -->
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Desktop Studio Bottom Floating Pill -->
+  <div class="hidden sm:flex items-center gap-1 mt-3 bg-[#171A18] border border-[#262B28] rounded-full p-1.5 shadow-lg">
+    <button onclick="toggleStudioTheme()" title="สลับโหมดสี Dark / Light" class="w-9 h-9 rounded-full flex items-center justify-center text-[#D2D8D4] hover:bg-[#242926] transition">
+      <i id="studio-theme-icon" data-lucide="moon" class="w-4 h-4"></i>
+    </button>
+    <button onclick="openModelFilesModal()" title="โหลดไฟล์โมเดล AI (model.json, metadata.json, weights.bin)" class="w-9 h-9 rounded-full flex items-center justify-center text-[#D2D8D4] hover:bg-[#242926] transition">
+      <i data-lucide="cpu" class="w-4 h-4"></i>
+    </button>
+  </div>
+
+  <!-- Hidden File Inputs -->
+  <!-- 1. เลือกรูปภาพต้นไม้เพื่อจำแนก -->
+  <input type="file" id="real-photo-input" accept="image/*" class="hidden" onchange="handleRealPhotoUpload(event)" />
+  <!-- 2. เลือกรายการข้อมูลต้นไม้ CSV / JSON -->
+  <input type="file" id="real-list-input" accept=".json,.csv,.txt" class="hidden" onchange="handleRealListUpload(event)" />
+  <!-- 3. เลือกไฟล์โมเดล Teachable Machine (model.json, metadata.json, weights.bin) -->
+  <input type="file" id="tm-model-files-input" accept=".json,.bin" multiple class="hidden" onchange="handleManualModelFiles(event)" />
+
+  <script>
+    // =========================================================================
+    // 1. TEACHABLE MACHINE AI ENGINE (41 SPECIES)
+    // =========================================================================
+    const MODEL_BASE_URL = "./my_model/";
+    let tmModel = null;
+    let tmLabels = [];
+    let maxPredictions = 0;
+
+    let activeMediaStream = null;
+    let liveLoopId = null;
+    let isLivePredicting = false;
+
+    async function loadTeachableMachineModel() {
+      try {
+        state.modelStatus = 'loading';
+        render();
+
+        const modelURL = MODEL_BASE_URL + "model.json";
+        const metadataURL = MODEL_BASE_URL + "metadata.json";
+
+        tmModel = await tmImage.load(modelURL, metadataURL);
+        extractModelMetadataAndSync();
+
+        state.modelStatus = 'ready';
+        state.modelSource = './my_model/';
+        showToast(`โหลดโมเดล AI สำเร็จ (${maxPredictions} ชนิด)`);
+        render();
+      } catch (err) {
+        console.warn("ไม่สามารถโหลดโมเดลอัตโนมัติจาก ./my_model/ :", err);
+        state.modelStatus = 'manual_needed';
+        state.modelError = err.message || 'ไม่พบโฟลเดอร์ ./my_model/ หรือเปิดผ่าน file://';
+        render();
+      }
+    }
+
+    function extractModelMetadataAndSync() {
+      if (!tmModel) return;
+      maxPredictions = tmModel.getTotalClasses();
+      const meta = typeof tmModel.getMetadata === 'function' ? tmModel.getMetadata() : null;
+      if (meta && Array.isArray(meta.labels) && meta.labels.length > 0) {
+        tmLabels = meta.labels;
+      } else if (typeof tmModel.getClassLabels === 'function') {
+        tmLabels = tmModel.getClassLabels();
+      } else {
+        tmLabels = Array.from({ length: maxPredictions }, (_, i) => `พืชชนิดที่ ${i + 1}`);
+      }
+
+      state.modelClassCount = maxPredictions;
+
+      // ซิงก์รายชื่อพืชทั้ง 41 ชนิดเข้าสู่ Catalog อัตโนมัติ (โดยไม่ทับข้อมูลที่ผู้ใช้เคยแก้ไขไว้)
+      tmLabels.forEach((label, index) => {
+        const cleanLabel = String(label).trim();
+        const exists = state.catalog.some(
+          item => item.commonName.toLowerCase() === cleanLabel.toLowerCase() || item.modelClass === cleanLabel
+        );
+        if (!exists) {
+          state.catalog.push({
+            id: 'tm-class-' + index,
+            modelClass: cleanLabel,
+            commonName: cleanLabel,
+            scientificName: `Teachable Machine Class #${index + 1}`,
+            family: '41-Species Botanical AI',
+            zone: 'พื้นที่สำรวจพรรณไม้',
+            canopy: 'จำแนกด้วยโมเดลภาพถ่าย 41 สายพันธุ์',
+            benefits: 'บันทึกจากโมเดล AI จำแนกพืช สามารถแก้ไขรายละเอียดเพิ่มเติมได้ที่หน้า Admin หรืออัปโหลดไฟล์ CSV/JSON',
+            svgType: ['raintree', 'goldenshower', 'banyan', 'frangipani'][index % 4],
+            accent: '#56A66C'
+          });
+        }
+      });
+    }
+
+    async function handleManualModelFiles(event) {
+      const files = Array.from(event.target.files || []);
+      event.target.value = '';
+      if (files.length === 0) return;
+
+      const modelFile = files.find(f => f.name.toLowerCase().includes('model') && f.name.toLowerCase().endsWith('.json'));
+      const metadataFile = files.find(f => f.name.toLowerCase().includes('metadata') && f.name.toLowerCase().endsWith('.json'));
+      const weightsFile = files.find(f => f.name.toLowerCase().endsWith('.bin'));
+
+      if (!modelFile || !metadataFile || !weightsFile) {
+        showToast('กรุณาเลือกให้ครบทั้ง 3 ไฟล์: model.json, metadata.json และ weights.bin');
+        return;
+      }
+
+      try {
+        closeModal();
+        state.modelStatus = 'loading';
+        render();
+
+        // ลำดับพารามิเตอร์ของ tmImage.loadFromFiles คือ (model, weights, metadata)
+        tmModel = await tmImage.loadFromFiles(modelFile, weightsFile, metadataFile);
+        extractModelMetadataAndSync();
+
+        state.modelStatus = 'ready';
+        state.modelSource = 'Local Files';
+        showToast(`โหลดโมเดล AI สำเร็จ (${maxPredictions} ชนิด)`);
+        render();
+      } catch (err) {
+        console.error(err);
+        state.modelStatus = 'manual_needed';
+        showToast('เกิดข้อผิดพลาดในการโหลดไฟล์โมเดล: ' + err.message);
+        render();
+      }
+    }
+
+    function openModelFilesModal() {
+      const statusBadge = state.modelStatus === 'ready'
+        ? `<span class="px-2.5 py-0.5 rounded-full bg-[#213828] text-[#65BC7C] text-[11px] font-semibold">พร้อมใช้งาน (${state.modelClassCount} ชนิด)</span>`
+        : `<span class="px-2.5 py-0.5 rounded-full bg-amber-950/70 text-amber-300 text-[11px] font-semibold">รอโหลดไฟล์โมเดล</span>`;
+
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-base font-bold text-[#F2F5F3]">ตั้งค่าโมเดล AI (41 ชนิด)</h3>
+            <div class="mt-1">${statusBadge}</div>
+          </div>
+          <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-[#242D27] flex items-center justify-center text-[#8E9991] hover:text-white">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-[#141A16] border border-[#2A342D] text-xs text-[#9AA59D] space-y-2 mb-3">
+          <p class="leading-relaxed">
+            ระบบจะค้นหาไฟล์โมเดลในโฟลเดอร์ <code class="text-[#65BC7C]">./my_model/</code> อัตโนมัติ แต่หากคุณเปิดไฟล์ HTML โดยตรง สามารถกดปุ่มด้านล่างเพื่อเลือกทั้ง 3 ไฟล์พร้อมกันได้:
+          </p>
+          <ul class="text-[11px] text-[#8E9991] list-disc pl-4 space-y-0.5">
+            <li><span class="text-[#F2F5F3] font-medium">model.json</span></li>
+            <li><span class="text-[#F2F5F3] font-medium">metadata.json</span> (รายชื่อพืช 41 ชนิด)</li>
+            <li><span class="text-[#F2F5F3] font-medium">weights.bin</span></li>
+          </ul>
+        </div>
+
+        <div class="space-y-2">
+          <button onclick="document.getElementById('tm-model-files-input').click()" class="w-full py-3 rounded-xl bg-[#56A66C] hover:bg-[#49945E] text-[#111914] text-xs font-bold flex items-center justify-center gap-2 transition">
+            <i data-lucide="folder-up" class="w-4 h-4"></i>
+            เลือกไฟล์โมเดลทั้ง 3 ไฟล์พร้อมกัน
+          </button>
+          <button onclick="closeModal(); loadTeachableMachineModel();" class="w-full py-2.5 rounded-xl bg-[#242D27] hover:bg-[#2E3932] text-xs font-semibold text-[#F2F5F3] border border-[#344038] transition">
+            ลองโหลดใหม่จาก ./my_model/
+          </button>
+        </div>
+      `);
+    }
+
+    // =========================================================================
+    // 2. BILINGUAL DICTIONARY (THAI & ENGLISH)
+    // =========================================================================
+    const I18N = {
+      th: {
+        nav_home: 'หน้าหลัก',
+        nav_scan: 'สแกน',
+        nav_about: 'เกี่ยวกับ',
+        welcome_title: 'ยินดีต้อนรับสู่ TreeScan AI',
+        welcome_sub: 'ระบบจำแนกพรรณพืช 41 ชนิด',
+        hero_heading: 'สำรวจและจำแนกพรรณไม้ด้วย AI',
+        hero_body: 'ถ่ายภาพใบไม้หรืออัปโหลดรูปภาพเพื่อให้โมเดล AI วิเคราะห์สายพันธุ์จากฐานข้อมูล 41 ชนิด',
+        btn_scan_tree: 'สแกนจำแนกพืช',
+        btn_upload_list: 'อัปโหลดข้อมูลพรรณไม้เสริม',
+        btn_admin_signin: 'จัดการฐานข้อมูลพรรณไม้ (Admin)',
+        eyebrow_initiative: 'AI BOTANICAL CLASSIFIER • 41 SPECIES',
+        catalog_title: 'คลังข้อมูลพรรณพืช 41 ชนิด',
+        catalog_sub: 'สแกนภาพถ่ายต้นไม้เพื่อดูความน่าจะเป็นของสายพันธุ์และข้อมูลทางพฤกษศาสตร์',
+        recent_heading: 'ประวัติการจำแนกล่าสุด',
+        empty_scans_title: 'ยังไม่มีประวัติการสแกนพืช',
+        empty_scans_sub: 'เริ่มถ่ายภาพหรืออัปโหลดรูปใบไม้เพื่อทดสอบโมเดล AI 41 ชนิด',
+        scan_title: 'สแกนตัวอย่างพืช',
+        scan_sub: 'ถ่ายภาพจากกล้องหรืออัปโหลดรูปภาพ',
+        align_hint: 'จัดวางใบไม้หรือส่วนของพืชให้อยู่ในกรอบเล็ง',
+        identifying_badge: 'AI กำลังวิเคราะห์จาก 41 สายพันธุ์...',
+        choose_prompt: 'เลือกภาพถ่ายและกดปุ่มระบุสายพันธุ์เพื่อดูผลลัพธ์',
+        btn_take_photo: 'เปิดกล้องถ่ายภาพ',
+        btn_capture_now: 'จับภาพนี้',
+        btn_upload: 'อัปโหลดรูป',
+        btn_identify: 'ระบุสายพันธุ์ด้วย AI',
+        btn_retake: 'ถ่ายใหม่',
+        checklist_title: 'คำแนะนำในการถ่ายภาพให้แม่นยำ',
+        check_1: 'จัดวางใบไม้หรือลักษณะเด่นของพืชให้อยู่กึ่งกลางกรอบเล็ง',
+        check_2: 'ถ่ายในที่มีแสงสว่างเพียงพอ หลีกเลี่ยงภาพเบลอหรือย้อนแสงจัด',
+        check_3: 'โมเดลจะคำนวณความน่าจะเป็นเทียบกับพืชทั้ง 41 ชนิดที่ฝึกสอนไว้',
+        service_title: 'Teachable Machine Image Model',
+        service_sub: 'ประมวลผลภาพบนเบราว์เซอร์โดยตรงด้วย TensorFlow.js (รองรับ 41 สายพันธุ์)',
+        no_result_title: 'ยังไม่มีผลการจำแนก',
+        no_result_sub: 'กรุณาถ่ายภาพหรืออัปโหลดรูปพืชในหน้าสแกนก่อนกดระบุสายพันธุ์',
+        tree_info_header: 'ข้อมูลพรรณพืช',
+        no_detail_title: 'ไม่พบข้อมูลที่เลือก',
+        no_detail_sub: 'เลือกดูข้อมูลได้จากผลการจำแนกหรือรายการที่สแกนล่าสุด',
+        about_title: 'เกี่ยวกับ TreeScan AI',
+        about_sub: 'ระบบจำแนกพืช 41 ชนิดด้วย Teachable Machine & TensorFlow.js',
+        about_sec_1: 'รายละเอียดระบบ',
+        about_sec_2: 'สถาปัตยกรรมโมเดล AI',
+        admin_signin_header: 'เข้าสู่ระบบผู้ดูแล',
+        admin_hello_header: 'จัดการข้อมูลพืช (Admin)',
+      },
+      en: {
+        nav_home: 'Home',
+        nav_scan: 'Scan',
+        nav_about: 'About',
+        welcome_title: 'Welcome to TreeScan AI',
+        welcome_sub: '41-Species Plant Classifier',
+        hero_heading: 'Identify 41 Plant Species with AI',
+        hero_body: 'Capture a leaf photo or upload an image to classify across 41 trained botanical species.',
+        btn_scan_tree: 'Scan a Plant',
+        btn_upload_list: 'Upload species metadata',
+        btn_admin_signin: 'Manage species catalog (Admin)',
+        eyebrow_initiative: 'AI BOTANICAL CLASSIFIER • 41 SPECIES',
+        catalog_title: '41-Species Botanical Catalog',
+        catalog_sub: 'Scan a plant specimen to view AI confidence scores and botanical details.',
+        recent_heading: 'Recently Scanned Plants',
+        empty_scans_title: 'No plants scanned yet',
+        empty_scans_sub: 'Capture or upload a plant photo to run the 41-species AI model.',
+        scan_title: 'Scan Specimen',
+        scan_sub: 'Live camera or photo upload',
+        align_hint: 'Align plant leaves or bark within the frame',
+        identifying_badge: 'Analyzing across 41 species...',
+        choose_prompt: 'Choose a photo and tap Identify to run AI classification.',
+        btn_take_photo: 'Open Camera',
+        btn_capture_now: 'Capture Frame',
+        btn_upload: 'Upload',
+        btn_identify: 'Identify with AI',
+        btn_retake: 'Retake',
+        checklist_title: 'Field Capture Checklist',
+        check_1: 'Center individual leaf cluster or distinct plant feature in reticle',
+        check_2: 'Ensure clear daylight without heavy backlighting shadows',
+        check_3: 'Model predicts probability across all 41 trained plant classes',
+        service_title: 'Teachable Machine Image Model',
+        service_sub: 'Runs locally in your browser via TensorFlow.js across 41 trained classes.',
+        no_result_title: 'No classification result yet',
+        no_result_sub: 'Capture or upload a plant photo on the Scan tab first.',
+        tree_info_header: 'Plant Information',
+        no_detail_title: 'No matching catalog record',
+        no_detail_sub: 'Select a scanned specimen to view its botanical details.',
+        about_title: 'About TreeScan AI',
+        about_sub: '41-species plant recognition powered by Teachable Machine',
+        about_sec_1: 'Project Overview',
+        about_sec_2: 'AI Inference Pipeline',
+        admin_signin_header: 'Team admin sign-in',
+        admin_hello_header: 'Hello, admin',
+      }
+    };
+
+    function getBotanicalSvg(type, className = 'w-full h-full') {
+      const palettes = {
+        raintree: { bg: '#1D2D23', leaf1: '#56A66C', leaf2: '#3D8251', stem: '#8C7A5B' },
+        goldenshower: { bg: '#25291D', leaf1: '#68B26B', leaf2: '#E2B94B', stem: '#7A6E52' },
+        banyan: { bg: '#192920', leaf1: '#499962', leaf2: '#2F6E43', stem: '#6F634D' },
+        frangipani: { bg: '#1E2C25', leaf1: '#6AB880', leaf2: '#F2EFE6', stem: '#847864' }
+      };
+      const p = palettes[type] || palettes.raintree;
+      return `
+        <svg viewBox="0 0 240 180" class="${className}" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="240" height="180" fill="${p.bg}"/>
+          <circle cx="120" cy="90" r="72" fill="${p.leaf1}" fill-opacity="0.08"/>
+          <path d="M58 148C86 116 122 86 184 42" stroke="${p.stem}" stroke-width="4" stroke-linecap="round"/>
+          <path d="M98 112C76 96 64 76 68 56C88 60 104 78 98 112Z" fill="${p.leaf1}"/>
+          <path d="M122 92C102 72 96 48 104 30C122 38 132 62 122 92Z" fill="${p.leaf2}"/>
+          <path d="M148 72C134 52 134 32 146 18C160 28 162 50 148 72Z" fill="${p.leaf1}"/>
+          <path d="M106 114C130 118 152 112 168 98C152 86 128 92 106 114Z" fill="${p.leaf2}"/>
+          <path d="M132 92C156 94 176 86 190 70C174 60 152 68 132 92Z" fill="${p.leaf1}"/>
+        </svg>
+      `;
+    }
+
+    // =========================================================================
+    // 3. APPLICATION STATE
+    // =========================================================================
+    const state = {
+      screen: 'home',              // 'home' | 'scan' | 'result' | 'detail' | 'about' | 'admin'
+      scanStage: 'idle',           // 'idle' | 'camera' | 'captured' | 'identifying'
+      cameraFacing: 'environment', // 'environment' (กล้องหลัง) | 'user' (กล้องหน้า)
+      livePreviewLabel: '',
+      livePreviewProb: 0,
+      capturedPhoto: null,         // { label, sublabel, dataUrl }
+      lastResult: null,            // { topClass, confidence, topPredictions, record, photo }
+      detailRecord: null,
+      catalog: [],
+      recentScans: [],
+      adminSignedIn: true,
+      adminEmail: 'peanajuk@gmail.com',
+      lang: 'th',
+      themeOverride: 'auto',
+      modelStatus: 'loading',      // 'loading' | 'ready' | 'manual_needed'
+      modelClassCount: 41,
+      modelSource: './my_model/',
+      modelError: ''
+    };
+
+    function t(key) {
+      return (I18N[state.lang] && I18N[state.lang][key]) || I18N.th[key] || key;
+    }
+
+    // =========================================================================
+    // 4. NAVIGATION & CAMERA LIFECYCLE
+    // =========================================================================
+    function navigateTo(screen) {
+      if (state.screen === 'scan' && screen !== 'scan') {
+        stopCameraStream();
+        if (state.scanStage === 'camera') {
+          state.scanStage = 'idle';
+        }
+      }
+      state.screen = screen;
+      render();
+      const scroller = document.getElementById('screen-container');
+      if (scroller) scroller.scrollTop = 0;
+    }
+
+    function toggleLanguage() {
+      state.lang = state.lang === 'th' ? 'en' : 'th';
+      showToast(state.lang === 'th' ? 'เปลี่ยนภาษาเป็นภาษาไทยแล้ว' : 'Switched to English');
+      render();
+    }
+
+    function toggleStudioTheme() {
+      if (state.themeOverride === 'auto') {
+        state.themeOverride = state.screen === 'admin' ? 'dark' : 'light';
+      } else {
+        state.themeOverride = 'auto';
+      }
+      render();
+    }
+
+    function isLightMode() {
+      if (state.themeOverride === 'light') return true;
+      if (state.themeOverride === 'dark') return false;
+      return state.screen === 'admin';
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById('app-toast');
+      const text = document.getElementById('app-toast-text');
+      if (!toast || !text) return;
+      text.textContent = message;
+      toast.classList.remove('opacity-0', 'translate-y-2');
+      toast.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        toast.classList.remove('opacity-100', 'translate-y-0');
+      }, 2800);
+    }
+
+    // =========================================================================
+    // 5. LIVE WEBCAM & PHOTO CAPTURE / UPLOAD
+    // =========================================================================
+    async function startLiveCamera() {
+      if (!tmModel) {
+        showToast('กรุณาโหลดไฟล์โมเดล AI ก่อนเริ่มใช้งานกล้อง');
+        openModelFilesModal();
+        return;
+      }
+
+      stopCameraStream();
+      state.scanStage = 'camera';
+      state.livePreviewLabel = 'กำลังเปิดกล้อง...';
+      state.livePreviewProb = 0;
+      render();
+
+      try {
+        const constraints = {
+          video: {
+            facingMode: { ideal: state.cameraFacing },
+            width: { ideal: 640 },
+            height: { ideal: 640 }
+          },
+          audio: false
+        };
+        activeMediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+        const videoEl = document.getElementById('live-webcam-video');
+        if (videoEl) {
+          videoEl.srcObject = activeMediaStream;
+          await videoEl.play();
+          startLivePredictionLoop();
+        }
+      } catch (err) {
+        console.error('Camera access error:', err);
+        state.scanStage = 'idle';
+        render();
+        showToast('ไม่สามารถเข้าถึงกล้องได้ กรุณาอนุญาตสิทธิ์กล้องหรือใช้ปุ่มอัปโหลดรูป');
+      }
+    }
+
+    async function switchCameraFacing() {
+      state.cameraFacing = state.cameraFacing === 'environment' ? 'user' : 'environment';
+      await startLiveCamera();
+    }
+
+    function stopCameraStream() {
+      if (liveLoopId) {
+        cancelAnimationFrame(liveLoopId);
+        liveLoopId = null;
+      }
+      if (activeMediaStream) {
+        activeMediaStream.getTracks().forEach(track => track.stop());
+        activeMediaStream = null;
+      }
+    }
+
+    function startLivePredictionLoop() {
+      let lastTime = 0;
+      async function step(timestamp) {
+        if (state.scanStage !== 'camera' || !activeMediaStream) return;
+
+        // ทำนายทุก ~250ms เพื่อความลื่นไหลและประหยัดแบตเตอรี่
+        if (timestamp - lastTime > 250 && !isLivePredicting && tmModel) {
+          const videoEl = document.getElementById('live-webcam-video');
+          if (videoEl && videoEl.readyState >= 2) {
+            isLivePredicting = true;
+            try {
+              const preds = await tmModel.predict(videoEl);
+              preds.sort((a, b) => b.probability - a.probability);
+              if (preds[0]) {
+                state.livePreviewLabel = preds[0].className;
+                state.livePreviewProb = (preds[0].probability * 100).toFixed(1);
+                const badgeEl = document.getElementById('live-ai-badge-text');
+                if (badgeEl) {
+                  badgeEl.textContent = `${state.livePreviewLabel} (${state.livePreviewProb}%)`;
+                }
+              }
+            } catch (e) {
+              // ignore transient frame errors
+            }
+            isLivePredicting = false;
+            lastTime = timestamp;
+          }
+        }
+        liveLoopId = requestAnimationFrame(step);
+      }
+      liveLoopId = requestAnimationFrame(step);
+    }
+
+    function captureCurrentCameraFrame() {
+      const videoEl = document.getElementById('live-webcam-video');
+      if (!videoEl || videoEl.readyState < 2) {
+        showToast('กล้องยังไม่พร้อม กรุณารอสักครู่');
+        return;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = videoEl.videoWidth || 400;
+      canvas.height = videoEl.videoHeight || 400;
+      const ctx = canvas.getContext('2d');
+
+      // กลับด้านซ้าย-ขวาเฉพาะกล้องหน้า (Mirror)
+      if (state.cameraFacing === 'user') {
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+      stopCameraStream();
+
+      state.capturedPhoto = {
+        label: 'ภาพถ่ายจากกล้อง',
+        sublabel: 'พร้อมวิเคราะห์ด้วยโมเดล 41 ชนิด',
+        dataUrl
+      };
+      state.scanStage = 'captured';
+      render();
+    }
+
+    function handleRealPhotoUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+
+      stopCameraStream();
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        state.capturedPhoto = {
+          label: file.name.replace(/\.[^/.]+$/, ''),
+          sublabel: 'อัปโหลดภาพถ่ายตัวอย่างพืช',
+          dataUrl: e.target.result
+        };
+        state.scanStage = 'captured';
+        navigateTo('scan');
+        showToast('โหลดรูปภาพเข้าสู่กรอบเล็งแล้ว');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function retakePhoto() {
+      stopCameraStream();
+      state.capturedPhoto = null;
+      state.scanStage = 'idle';
+      render();
+    }
+
+    // =========================================================================
+    // 6. REAL TEACHABLE MACHINE INFERENCE (41 CLASSES)
+    // =========================================================================
+    async function runTreeIdentification() {
+      if (!state.capturedPhoto || !state.capturedPhoto.dataUrl) return;
+
+      if (!tmModel) {
+        showToast('ยังไม่ได้โหลดโมเดล AI กรุณาโหลดไฟล์โมเดลก่อน');
+        openModelFilesModal();
+        return;
+      }
+
+      state.scanStage = 'identifying';
+      render();
+
+      try {
+        // โหลดรูปภาพลงใน HTMLImageElement เพื่อให้ tmModel.predict() ประมวลผล
+        const img = new Image();
+        img.src = state.capturedPhoto.dataUrl;
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+        });
+
+        const rawPredictions = await tmModel.predict(img);
+        // เรียงลำดับจากความมั่นใจสูงสุดไปต่ำสุด (จากทั้งหมด 41 คลาส)
+        const sorted = [...rawPredictions].sort((a, b) => b.probability - a.probability);
+        const top1 = sorted[0];
+        const top5 = sorted.slice(0, 5);
+
+        const predictedClass = top1.className.trim();
+        const confidencePct = (top1.probability * 100).toFixed(1);
+
+        // ค้นหาข้อมูลใน Catalog ที่ตรงกับชื่อคลาสที่โมเดลทำนายได้
+        let matchedRecord = state.catalog.find(
+          rec => rec.modelClass?.toLowerCase() === predictedClass.toLowerCase() ||
+                 rec.commonName.toLowerCase() === predictedClass.toLowerCase()
+        );
+
+        if (!matchedRecord) {
+          matchedRecord = {
+            id: 'ai-' + Date.now(),
+            modelClass: predictedClass,
+            commonName: predictedClass,
+            scientificName: '41-Species AI Classification',
+            family: 'Botanical AI Model',
+            zone: 'พื้นที่สำรวจ',
+            canopy: 'ระบุสายพันธุ์โดย Teachable Machine',
+            benefits: 'จำแนกได้จากโมเดล AI สามารถเพิ่มข้อมูลทางพฤกษศาสตร์เพิ่มเติมได้ในหน้า Admin',
+            svgType: 'raintree',
+            accent: '#56A66C'
+          };
+        }
+
+        state.lastResult = {
+          topClass: predictedClass,
+          confidence: confidencePct,
+          topPredictions: top5.map(p => ({
+            className: p.className,
+            probability: (p.probability * 100).toFixed(1),
+            rawProb: p.probability
+          })),
+          record: matchedRecord,
+          photo: { ...state.capturedPhoto }
+        };
+
+        // บันทึกลงประวัติการสแกนล่าสุด
+        state.recentScans.unshift({
+          scanId: 'scan-' + Date.now(),
+          record: matchedRecord,
+          confidence: confidencePct,
+          timestamp: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }),
+          photo: { ...state.capturedPhoto }
+        });
+
+        state.detailRecord = matchedRecord;
+        state.scanStage = 'idle';
+        navigateTo('result');
+      } catch (err) {
+        console.error('Prediction failed:', err);
+        state.scanStage = 'captured';
+        render();
+        showToast('เกิดข้อผิดพลาดระหว่างประมวลผลภาพ: ' + err.message);
+      }
+    }
+
+    // =========================================================================
+    // 7. CATALOG & ADMIN ACTIONS
+    // =========================================================================
+    function openUploadListModal() {
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-base font-bold text-[#F2F5F3]">อัปโหลดข้อมูลพรรณไม้เสริม</h3>
+            <p class="text-xs text-[#8E9991]">นำเข้าไฟล์ CSV หรือ JSON เพื่อจับคู่ข้อมูลกับ 41 คลาสของ AI</p>
+          </div>
+          <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-[#242D27] flex items-center justify-center text-[#8E9991] hover:text-white">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-[#141A16] border border-[#2A342D] mb-3 text-[11px] text-[#9AA59D] space-y-1.5">
+          <div class="font-semibold text-[#65BC7C]">รูปแบบไฟล์ CSV ที่รองรับ (คั่นด้วยลูกน้ำ):</div>
+          <code class="block bg-[#0E1310] p-2 rounded-lg text-[10px] text-[#D4DDD7]">
+            ชื่อคลาสในAI,ชื่อวิทยาศาสตร์,วงศ์พืช,บริเวณที่พบ,สรรพคุณ/ประโยชน์
+          </code>
+          <p class="text-[#7F8B83]">* ชื่อคอลัมน์แรกต้องตรงกับชื่อคลาสใน metadata.json ทั้ง 41 ชนิด</p>
+        </div>
+
+        <button onclick="closeModal(); document.getElementById('real-list-input').click();" class="w-full py-3 rounded-xl bg-[#56A66C] hover:bg-[#49945E] text-[#111914] text-xs font-bold flex items-center justify-center gap-2 transition">
+          <i data-lucide="file-up" class="w-4 h-4"></i>
+          เลือกไฟล์ CSV / JSON จากเครื่อง
+        </button>
+      `);
+    }
+
+    function handleRealListUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const raw = String(e.target.result || '');
+        let updatedCount = 0;
+
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            parsed.forEach((item, idx) => {
+              const keyName = (item.modelClass || item.commonName || item.name || '').trim();
+              if (!keyName) return;
+              upsertCatalogRecord({
+                id: item.id || 'json-' + idx,
+                modelClass: keyName,
+                commonName: item.commonName || keyName,
+                scientificName: item.scientificName || 'Botanical Species',
+                family: item.family || 'Plant Collection',
+                zone: item.zone || 'พื้นที่สำรวจ',
+                canopy: item.canopy || 'ข้อมูลจากไฟล์ JSON',
+                benefits: item.benefits || 'บันทึกข้อมูลพรรณไม้เรียบร้อยแล้ว',
+                svgType: ['raintree', 'goldenshower', 'banyan', 'frangipani'][idx % 4]
+              });
+              updatedCount++;
+            });
+          }
+        } catch {
+          const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+          lines.forEach((line, idx) => {
+            const parts = line.split(',').map(p => p.trim());
+            if (!parts[0]) return;
+            upsertCatalogRecord({
+              id: 'csv-' + idx,
+              modelClass: parts[0],
+              commonName: parts[0],
+              scientificName: parts[1] || 'Botanical Species',
+              family: parts[2] || 'Plant Collection',
+              zone: parts[3] || 'พื้นที่สำรวจ',
+              canopy: 'ข้อมูลจากไฟล์ CSV',
+              benefits: parts[4] || 'บันทึกข้อมูลพรรณไม้เรียบร้อยแล้ว',
+              svgType: ['raintree', 'goldenshower', 'banyan', 'frangipani'][idx % 4]
+            });
+            updatedCount++;
+          });
+        }
+
+        showToast(`อัปเดตข้อมูลพรรณไม้สำเร็จ ${updatedCount} รายการ`);
+        render();
+      };
+      reader.readAsText(file);
+    }
+
+    function upsertCatalogRecord(newRec) {
+      const idx = state.catalog.findIndex(
+        r => (r.modelClass && r.modelClass.toLowerCase() === newRec.modelClass.toLowerCase()) ||
+             r.commonName.toLowerCase() === newRec.commonName.toLowerCase()
+      );
+      if (idx >= 0) {
+        state.catalog[idx] = { ...state.catalog[idx], ...newRec };
+      } else {
+        state.catalog.unshift(newRec);
+      }
+    }
+
+    function handleAdminSignIn(e) {
+      e.preventDefault();
+      const email = (document.getElementById('admin-email-input')?.value || '').trim().toLowerCase();
+      const pass = document.getElementById('admin-pass-input')?.value || '';
+      if (!email || pass.length < 8) {
+        showToast('กรุณากรอกอีเมลและรหัสผ่านอย่างน้อย 8 ตัวอักษร');
+        return;
+      }
+      state.adminEmail = email;
+      state.adminSignedIn = true;
+      showToast('เข้าสู่ระบบผู้ดูแลสำเร็จ');
+      render();
+    }
+
+    function fillDemoAdminCredentials() {
+      const emailInput = document.getElementById('admin-email-input');
+      const passInput = document.getElementById('admin-pass-input');
+      if (emailInput) emailInput.value = 'peanajuk@gmail.com';
+      if (passInput) passInput.value = 'treescan2026';
+    }
+
+    function signOutAdmin() {
+      state.adminSignedIn = false;
+      showToast('ออกจากระบบแล้ว');
+      render();
+    }
+
+    function openAddTreeRecordModal(editId = '') {
+      const existing = editId ? state.catalog.find(r => r.id === editId) : null;
+      const classOptions = tmLabels.map(lbl =>
+        `<option value="${lbl}" ${existing && existing.modelClass === lbl ? 'selected' : ''}>${lbl}</option>`
+      ).join('');
+
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-base font-bold text-[#1C221E]">${existing ? 'แก้ไขข้อมูลพืช' : 'เพิ่ม / จับคู่ข้อมูลพืช'}</h3>
+            <p class="text-xs text-[#6B726D]">เชื่อมโยงข้อมูลกับคลาสของโมเดล AI ทั้ง 41 ชนิด</p>
+          </div>
+          <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-[#E5E5DF] flex items-center justify-center text-[#555B57]">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <form onsubmit="submitNewTreeRecord(event)" class="space-y-3">
+          ${tmLabels.length > 0 ? `
+            <div>
+              <label class="block text-[11px] font-semibold text-[#4B524E] mb-1">เลือกคลาสจากโมเดล AI (41 ชนิด)</label>
+              <select onchange="document.getElementById('rec-common').value = this.value" class="w-full px-3 py-2 rounded-xl bg-white border border-[#D4D4CE] text-xs text-[#1C221E]">
+                <option value="">-- เลือกรายชื่อจาก metadata.json --</option>
+                ${classOptions}
+              </select>
+            </div>
+          ` : ''}
+          <div>
+            <label class="block text-[11px] font-semibold text-[#4B524E] mb-1">ชื่อพืช / ชื่อคลาสใน AI *</label>
+            <input id="rec-common" required type="text" value="${existing ? existing.commonName : ''}" placeholder="ระบุชื่อพืชให้ตรงกับคลาสในโมเดล" class="w-full px-3 py-2 rounded-xl bg-white border border-[#D4D4CE] text-xs text-[#1C221E]" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#4B524E] mb-1">ชื่อวิทยาศาสตร์</label>
+            <input id="rec-sci" type="text" value="${existing ? existing.scientificName : ''}" placeholder="เช่น Samanea saman" class="w-full px-3 py-2 rounded-xl bg-white border border-[#D4D4CE] text-xs italic text-[#1C221E]" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#4B524E] mb-1">บริเวณที่พบ</label>
+            <input id="rec-zone" type="text" value="${existing ? existing.zone : ''}" placeholder="เช่น สวนพฤกษศาสตร์โซน A" class="w-full px-3 py-2 rounded-xl bg-white border border-[#D4D4CE] text-xs text-[#1C221E]" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-[#4B524E] mb-1">ลักษณะเด่น / สรรพคุณ</label>
+            <textarea id="rec-notes" rows="2" placeholder="รายละเอียดเพิ่มเติมของพืชชนิดนี้..." class="w-full px-3 py-2 rounded-xl bg-white border border-[#D4D4CE] text-xs text-[#1C221E]">${existing ? existing.benefits : ''}</textarea>
+          </div>
+          <div class="pt-1 flex gap-2">
+            <button type="button" onclick="closeModal()" class="flex-1 py-2.5 rounded-full bg-[#E5E5DF] text-xs font-semibold text-[#1C221E]">ยกเลิก</button>
+            <button type="submit" class="flex-1 py-2.5 rounded-full bg-[#244F2E] text-xs font-semibold text-white">บันทึกข้อมูล</button>
+          </div>
+        </form>
+      `, true);
+    }
+
+    function submitNewTreeRecord(e) {
+      e.preventDefault();
+      const commonName = document.getElementById('rec-common').value.trim();
+      const scientificName = document.getElementById('rec-sci').value.trim() || 'Botanical Species';
+      const zone = document.getElementById('rec-zone').value.trim() || 'พื้นที่สำรวจ';
+      const benefits = document.getElementById('rec-notes').value.trim() || 'บันทึกข้อมูลพรรณไม้เรียบร้อยแล้ว';
+
+      upsertCatalogRecord({
+        id: 'rec-' + Date.now(),
+        modelClass: commonName,
+        commonName,
+        scientificName,
+        family: 'Botanical Collection',
+        zone,
+        canopy: 'บันทึกโดยผู้ดูแลระบบ',
+        benefits,
+        svgType: ['raintree', 'goldenshower', 'banyan', 'frangipani'][state.catalog.length % 4],
+        accent: '#56A66C'
+      });
+
+      closeModal();
+      showToast('บันทึกข้อมูลพืชเรียบร้อยแล้ว');
+      render();
+    }
+
+    function deleteTreeRecord(id) {
+      state.catalog = state.catalog.filter(r => r.id !== id);
+      showToast('ลบรายการข้อมูลแล้ว');
+      render();
+    }
+
+    // =========================================================================
+    // 8. MODAL HELPERS
+    // =========================================================================
+    function openModal(html, lightStyle = false) {
+      const backdrop = document.getElementById('modal-backdrop');
+      const card = document.getElementById('modal-card');
+      card.className = lightStyle
+        ? 'w-full max-w-[376px] rounded-3xl p-5 shadow-2xl border transition-all bg-[#F7F7F3] border-[#DFDFD9] text-[#1C221E]'
+        : 'w-full max-w-[376px] rounded-3xl p-5 shadow-2xl border transition-all bg-[#1A221D] border-[#2D3831] text-[#F2F5F3]';
+      card.innerHTML = html;
+      backdrop.classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeModal() {
+      document.getElementById('modal-backdrop').classList.add('hidden');
+    }
+
+    // =========================================================================
+    // 9. SCREEN RENDERERS
+    // =========================================================================
+    function renderModelStatusBanner() {
+      if (state.modelStatus === 'ready') {
+        return `
+          <div class="mb-3.5 px-3.5 py-2.5 rounded-2xl bg-[#19281F] border border-[#2C4736] flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-[#65BC7C] shrink-0"></span>
+              <span class="text-[11.5px] font-semibold text-[#D6EDE0] truncate">
+                AI พร้อมใช้งาน • จำแนกพืช ${state.modelClassCount} ชนิด
+              </span>
+            </div>
+            <button onclick="openModelFilesModal()" class="text-[10.5px] font-semibold text-[#65BC7C] hover:underline shrink-0">
+              เปลี่ยนโมเดล
+            </button>
+          </div>
+        `;
+      }
+
+      if (state.modelStatus === 'loading') {
+        return `
+          <div class="mb-3.5 px-3.5 py-2.5 rounded-2xl bg-[#1E2521] border border-[#2F3A34] flex items-center gap-2.5">
+            <i data-lucide="loader-2" class="w-4 h-4 text-[#65BC7C] animate-spin shrink-0"></i>
+            <span class="text-[11.5px] text-[#C8D2CC]">กำลังโหลดโมเดล AI จาก ./my_model/ ...</span>
+          </div>
+        `;
+      }
+
+      // กรณีเปิดผ่าน file:// หรือยังไม่ได้วางโฟลเดอร์ my_model
+      return `
+        <div class="mb-3.5 p-3.5 rounded-2xl bg-amber-950/40 border border-amber-700/50">
+          <div class="flex items-start gap-2.5 mb-2">
+            <i data-lucide="alert-circle" class="w-4 h-4 text-amber-400 shrink-0 mt-0.5"></i>
+            <div class="text-[11px] leading-relaxed text-amber-100/90">
+              ไม่พบโฟลเดอร์ <code class="text-amber-300">./my_model/</code> อัตโนมัติ (หากเปิดไฟล์ HTML โดยตรง กรุณาเลือกไฟล์โมเดลทั้ง 3 ไฟล์ด้วยตนเอง)
+            </div>
+          </div>
+          <button onclick="openModelFilesModal()" class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#121814] text-xs font-bold transition">
+            โหลดไฟล์โมเดล AI (model.json, metadata.json, weights.bin)
+          </button>
+        </div>
+      `;
+    }
+
+    function renderHomeScreen() {
+      const hasScans = state.recentScans.length > 0;
+      const catalogCount = state.catalog.length;
+
+      const recentSectionHtml = hasScans
+        ? `
+          <div class="space-y-2.5">
+            ${state.recentScans.map(item => `
+              <button onclick="openDetailForScan('${item.scanId}')" class="w-full flex items-center gap-3 p-3 rounded-2xl bg-[#1A221D] hover:bg-[#202A24] border border-[#2A342D] transition text-left">
+                <div class="w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-[#2F3B33]">
+                  ${item.photo.dataUrl
+                    ? `<img src="${item.photo.dataUrl}" class="w-full h-full object-cover" alt="${item.record.commonName}" />`
+                    : getBotanicalSvg(item.record.svgType)
+                  }
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[13px] font-semibold text-[#F2F5F3] truncate">${item.record.commonName}</span>
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#213828] text-[#65BC7C] shrink-0">${item.confidence}%</span>
+                  </div>
+                  <div class="text-[11px] italic text-[#8E9991] truncate">${item.record.scientificName}</div>
+                  <div class="text-[10px] text-[#6E7A72] mt-0.5">${item.record.zone} • ${item.timestamp}</div>
+                </div>
+              </button>
+            `).join('')}
+          </div>
+        `
+        : `
+          <div class="flex flex-col items-center justify-center text-center pt-5 pb-8 px-4">
+            <div class="w-11 h-11 rounded-full bg-[#202823] border border-[#2A342D] flex items-center justify-center text-[#7E8981] mb-3">
+              <i data-lucide="camera" class="w-5 h-5"></i>
+            </div>
+            <div class="text-[14px] font-semibold text-[#E5EAE7] mb-1">${t('empty_scans_title')}</div>
+            <p class="text-[11.5px] text-[#7D8880] max-w-[260px] leading-relaxed">
+              ${t('empty_scans_sub')}
+            </p>
+          </div>
+        `;
+
+      return `
+        <div class="screen-enter px-5 pt-5 pb-28">
+          <!-- Top Bar -->
+          <div class="relative flex items-center justify-center h-10 mb-3">
+            <h1 class="text-[16px] font-bold tracking-tight text-[#F2F5F3]">TreeScan AI</h1>
+            <button onclick="toggleLanguage()" title="Switch Language (TH / EN)" class="absolute right-0 w-9 h-9 rounded-full bg-[#242D27] hover:bg-[#2E3932] border border-[#2F3B33] flex items-center justify-center text-[#D8DFDA] transition">
+              <i data-lucide="languages" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <!-- AI Model Connection Status -->
+          ${renderModelStatusBanner()}
+
+          <!-- Green Hero Card -->
+          <div class="rounded-[22px] bg-[#56A66C] p-5 text-white shadow-[0_12px_30px_rgba(86,166,108,0.18)] mb-3.5">
+            <div class="flex items-center gap-3 mb-3.5">
+              <div class="w-10 h-10 rounded-xl bg-white/15 backdrop-blur-xs flex items-center justify-center shrink-0">
+                <i data-lucide="scan-line" class="w-5 h-5 text-white"></i>
+              </div>
+              <div>
+                <div class="text-[13px] font-bold leading-tight text-white">${t('welcome_title')}</div>
+                <div class="text-[11px] text-white/85">${t('welcome_sub')}</div>
+              </div>
+            </div>
+
+            <h2 class="text-[22px] font-bold leading-[1.22] tracking-tight text-white mb-2">
+              ${t('hero_heading')}
+            </h2>
+            <p class="text-[12px] leading-relaxed text-white/90 mb-4">
+              ${t('hero_body')}
+            </p>
+
+            <button onclick="navigateTo('scan')" class="w-full py-3 rounded-xl bg-[#1B281F] hover:bg-[#141E17] active:scale-[0.99] text-white text-[13px] font-semibold flex items-center justify-center gap-2 transition shadow-sm">
+              <i data-lucide="camera" class="w-4 h-4"></i>
+              <span>${t('btn_scan_tree')}</span>
+            </button>
+          </div>
+
+          <!-- Upload Tree List Button -->
+          <button onclick="openUploadListModal()" class="w-full py-2.5 px-4 rounded-xl bg-[#161E19] hover:bg-[#1D2721] border border-[#323E36] text-[#E4E9E6] text-[12.5px] font-semibold flex items-center justify-center gap-2 transition mb-3">
+            <i data-lucide="file-plus-2" class="w-4 h-4 text-[#C6D0C9]"></i>
+            <span>${t('btn_upload_list')}</span>
+            ${catalogCount > 0 ? `<span class="ml-1 px-2 py-0.5 rounded-full bg-[#243B2B] text-[#65BC7C] text-[10px] font-bold">${catalogCount}</span>` : ''}
+          </button>
+
+          <!-- Admin Link -->
+          <div class="flex justify-center mb-4">
+            <button onclick="navigateTo('admin')" class="inline-flex items-center gap-1.5 py-1.5 px-3 rounded-full text-[12px] font-semibold text-[#D6DDD8] hover:text-white hover:bg-[#1D2520] transition">
+              <i data-lucide="key-round" class="w-3.5 h-3.5 text-[#9AA59D]"></i>
+              <span>${t('btn_admin_signin')}</span>
+            </button>
+          </div>
+
+          <!-- Catalog Summary Card -->
+          <div class="rounded-[18px] bg-[#1A221D] border border-[#2A342D] p-4 mb-5">
+            <div class="flex items-center gap-1.5 text-[10px] font-bold tracking-[0.06em] uppercase text-[#65BC7C] mb-1.5">
+              <i data-lucide="leaf" class="w-3.5 h-3.5"></i>
+              <span>${t('eyebrow_initiative')}</span>
+            </div>
+            <h3 class="text-[15px] font-bold text-[#F2F5F3] mb-1">${t('catalog_title')}</h3>
+            <p class="text-[11.5px] leading-relaxed text-[#8E9991]">
+              ${t('catalog_sub')}
+            </p>
+          </div>
+
+          <!-- Recently Scanned Trees -->
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-[14px] font-bold text-[#F2F5F3]">${t('recent_heading')}</h3>
+              ${hasScans ? `<button onclick="state.recentScans = []; render();" class="text-[11px] text-[#7E8981] hover:text-[#F2F5F3]">ล้างประวัติ</button>` : ''}
+            </div>
+            ${recentSectionHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    function openDetailForScan(scanId) {
+      const found = state.recentScans.find(s => s.scanId === scanId);
+      if (found) {
+        state.detailRecord = found.record;
+        navigateTo('detail');
+      }
+    }
+
+    function renderScanScreen() {
+      const stage = state.scanStage; // 'idle' | 'camera' | 'captured' | 'identifying'
+
+      let viewfinderInner = '';
+      let viewfinderBg = 'bg-[#363D38]';
+
+      if (stage === 'idle') {
+        viewfinderBg = 'bg-[#363D38]';
+        viewfinderInner = `
+          <div class="flex flex-col items-center justify-center text-center px-6">
+            <i data-lucide="camera" class="w-7 h-7 text-[#98A39B] mb-2.5"></i>
+            <span class="text-[11.5px] font-medium text-[#B3BDB6]">${t('align_hint')}</span>
+          </div>
+        `;
+      } else if (stage === 'camera') {
+        viewfinderBg = 'bg-black';
+        viewfinderInner = `
+          <div class="w-full h-full relative">
+            <video id="live-webcam-video" autoplay playsinline muted class="w-full h-full object-cover ${state.cameraFacing === 'user' ? 'scale-x-[-1]' : ''}"></video>
+            <button onclick="switchCameraFacing()" title="สลับกล้องหน้า/หลัง" class="absolute top-3 right-3 z-20 w-8 h-8 rounded-full bg-black/60 border border-white/20 flex items-center justify-center text-white hover:bg-black/80 transition">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            </button>
+            <div class="absolute bottom-3 left-3 right-3 z-20 px-3 py-1.5 rounded-xl bg-black/70 backdrop-blur-xs border border-[#56A66C]/40 flex items-center justify-between gap-2">
+              <span class="text-[10px] font-bold uppercase text-[#65BC7C] shrink-0">LIVE AI</span>
+              <span id="live-ai-badge-text" class="text-[11px] font-semibold text-white truncate">
+                ${state.livePreviewLabel} ${state.livePreviewProb ? `(${state.livePreviewProb}%)` : ''}
+              </span>
+            </div>
+          </div>
+        `;
+      } else if (stage === 'captured' && state.capturedPhoto) {
+        viewfinderBg = 'bg-[#1A221D]';
+        viewfinderInner = `
+          <div class="w-full h-full relative">
+            <img src="${state.capturedPhoto.dataUrl}" class="w-full h-full object-cover" alt="Captured specimen" />
+            <div class="absolute bottom-3 left-3 right-3 px-3 py-1.5 rounded-xl bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-between">
+              <span class="text-[11px] font-semibold text-white truncate">${state.capturedPhoto.label}</span>
+              <span class="text-[10px] text-[#65BC7C] font-medium shrink-0">พร้อมวิเคราะห์</span>
+            </div>
+          </div>
+        `;
+      } else if (stage === 'identifying') {
+        viewfinderBg = 'bg-[#141A16]';
+        viewfinderInner = `
+          <div class="absolute left-5 right-5 h-[2px] bg-gradient-to-r from-transparent via-[#65BC7C] to-transparent animate-scan-beam z-20"></div>
+          <div class="flex flex-col items-center justify-center text-center px-6 z-10">
+            <div class="w-12 h-12 rounded-2xl bg-[#223027] border border-[#32483A] flex items-center justify-center text-[#65BC7C] mb-3 shadow-lg">
+              <i data-lucide="scan" class="w-6 h-6"></i>
+            </div>
+            <span class="text-[11px] text-[#8E9991] mb-2">${t('align_hint')}</span>
+            <span class="px-3.5 py-1 rounded-full bg-[#1F3527] border border-[#2F523B] text-[11px] font-semibold text-[#65BC7C]">
+              ${t('identifying_badge')}
+            </span>
+          </div>
+        `;
+      }
+
+      let actionRowHtml = '';
+      if (stage === 'idle') {
+        actionRowHtml = `
+          <div class="flex items-center gap-2.5 mb-4">
+            <button onclick="startLiveCamera()" class="flex-[1.6] py-3 px-4 rounded-xl bg-[#56A66C] hover:bg-[#4B9760] active:scale-[0.99] text-white text-[13px] font-semibold flex items-center justify-center gap-2 transition shadow-sm">
+              <i data-lucide="camera" class="w-4 h-4"></i>
+              <span>${t('btn_take_photo')}</span>
+            </button>
+            <button onclick="document.getElementById('real-photo-input').click()" class="flex-1 py-3 px-3 rounded-xl bg-[#18201B] hover:bg-[#212B25] border border-[#323E36] text-[#E4E9E6] text-[13px] font-semibold flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="image" class="w-4 h-4 text-[#B6C1B9]"></i>
+              <span>${t('btn_upload')}</span>
+            </button>
+          </div>
+        `;
+      } else if (stage === 'camera') {
+        actionRowHtml = `
+          <div class="flex items-center gap-2.5 mb-4">
+            <button onclick="captureCurrentCameraFrame()" class="flex-[1.7] py-3 px-4 rounded-xl bg-[#56A66C] hover:bg-[#4B9760] active:scale-[0.99] text-[#111914] text-[13px] font-bold flex items-center justify-center gap-2 transition shadow-sm">
+              <i data-lucide="aperture" class="w-4 h-4"></i>
+              <span>${t('btn_capture_now')}</span>
+            </button>
+            <button onclick="retakePhoto()" class="flex-1 py-3 px-3 rounded-xl bg-[#18201B] text-[#A7B2AA] hover:text-white border border-[#323E36] text-[13px] font-semibold flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="x" class="w-4 h-4"></i>
+              <span>ปิดกล้อง</span>
+            </button>
+          </div>
+        `;
+      } else if (stage === 'captured') {
+        actionRowHtml = `
+          <div class="flex items-center gap-2.5 mb-4">
+            <button onclick="runTreeIdentification()" class="flex-[1.7] py-3 px-4 rounded-xl bg-[#56A66C] hover:bg-[#49945E] active:scale-[0.99] text-[#111914] text-[13px] font-bold flex items-center justify-center gap-2 transition shadow-sm">
+              <i data-lucide="sparkles" class="w-4 h-4"></i>
+              <span>${t('btn_identify')}</span>
+            </button>
+            <button onclick="retakePhoto()" class="flex-1 py-3 px-3 rounded-xl text-[#A7B2AA] hover:text-white hover:bg-[#1C241F] text-[13px] font-semibold flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+              <span>${t('btn_retake')}</span>
+            </button>
+          </div>
+        `;
+      } else {
+        actionRowHtml = `
+          <div class="w-full py-2.5 px-4 rounded-full bg-[#171E1A] border border-[#2C332E] text-center mb-4">
+            <span class="text-[11px] font-medium text-[#65BC7C]">กำลังประมวลผลด้วย TensorFlow.js ...</span>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="screen-enter px-5 pt-5 pb-28">
+          <div class="text-center mb-3">
+            <h1 class="text-[15px] font-bold text-[#F2F5F3]">${t('scan_title')}</h1>
+            <p class="text-[11px] text-[#8E9991]">${t('scan_sub')}</p>
+          </div>
+
+          ${state.modelStatus !== 'ready' ? renderModelStatusBanner() : ''}
+
+          <!-- Viewfinder Reticle Container -->
+          <div class="relative w-full h-[250px] rounded-[22px] ${viewfinderBg} border border-[#2A342D] overflow-hidden flex items-center justify-center mb-3.5 transition-colors duration-300">
+            <div class="reticle-corner reticle-tl"></div>
+            <div class="reticle-corner reticle-tr"></div>
+            <div class="reticle-corner reticle-bl"></div>
+            <div class="reticle-corner reticle-br"></div>
+            ${viewfinderInner}
+          </div>
+
+          ${actionRowHtml}
+
+          <!-- Field Capture Checklist Card -->
+          <div class="rounded-[18px] bg-[#1A221D] border border-[#2A342D] p-4 mb-3">
+            <div class="flex items-center gap-2 text-[12.5px] font-bold text-[#F2F5F3] mb-2.5">
+              <i data-lucide="leaf" class="w-4 h-4 text-[#65BC7C]"></i>
+              <span>${t('checklist_title')}</span>
+            </div>
+            <ul class="space-y-2 text-[11px] leading-relaxed text-[#9AA59D]">
+              <li class="flex items-start gap-2">
+                <i data-lucide="check" class="w-3.5 h-3.5 text-[#65BC7C] shrink-0 mt-0.5"></i>
+                <span>${t('check_1')}</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <i data-lucide="check" class="w-3.5 h-3.5 text-[#65BC7C] shrink-0 mt-0.5"></i>
+                <span>${t('check_2')}</span>
+              </li>
+              <li class="flex items-start gap-2">
+                <i data-lucide="check" class="w-3.5 h-3.5 text-[#65BC7C] shrink-0 mt-0.5"></i>
+                <span>${t('check_3')}</span>
+              </li>
+            </ul>
+          </div>
+
+          <!-- Model Info Card -->
+          <div class="rounded-[18px] bg-[#1A221D] border border-[#2A342D] p-3.5 flex items-start gap-3">
+            <div class="w-9 h-9 rounded-xl bg-[#213327] border border-[#2D4736] flex items-center justify-center text-[#65BC7C] shrink-0 mt-0.5">
+              <i data-lucide="cpu" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <div class="text-[12.5px] font-bold text-[#F2F5F3] mb-0.5">${t('service_title')}</div>
+              <p class="text-[11px] leading-relaxed text-[#8E9991]">
+                ${t('service_sub')}
+              </p>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderResultScreen() {
+      const res = state.lastResult;
+
+      if (!res || !res.record) {
+        return `
+          <div class="screen-enter min-h-full flex flex-col px-5 pt-5 pb-10">
+            <div class="flex items-center h-10 mb-6">
+              <button onclick="navigateTo('scan')" class="w-9 h-9 rounded-full bg-[#202823] hover:bg-[#2A352E] border border-[#2E3932] flex items-center justify-center text-[#E4E9E6] transition">
+                <i data-lucide="chevron-left" class="w-5 h-5"></i>
+              </button>
+            </div>
+
+            <div class="flex-1 flex flex-col items-center justify-center text-center px-4 -mt-12">
+              <div class="w-12 h-12 rounded-full bg-[#222924] border border-[#2E3831] flex items-center justify-center text-[#8E9991] mb-3.5">
+                <i data-lucide="trees" class="w-5 h-5"></i>
+              </div>
+              <h2 class="text-[15px] font-bold text-[#F2F5F3] mb-1.5">${t('no_result_title')}</h2>
+              <p class="text-[11.5px] leading-relaxed text-[#8E9991] max-w-[270px] mb-6">
+                ${t('no_result_sub')}
+              </p>
+              <button onclick="navigateTo('scan')" class="py-2.5 px-6 rounded-full bg-[#56A66C] text-[#111914] text-xs font-bold transition">
+                ไปที่หน้าสแกนพืช
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      const rec = res.record;
+      const top5BarsHtml = (res.topPredictions || []).map((item, idx) => `
+        <div class="space-y-1">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="${idx === 0 ? 'font-bold text-[#F2F5F3]' : 'text-[#9AA59D]'} truncate pr-2">
+              ${idx + 1}. ${item.className}
+            </span>
+            <span class="${idx === 0 ? 'font-bold text-[#65BC7C]' : 'text-[#8E9991]'} shrink-0">
+              ${item.probability}%
+            </span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-[#121814] overflow-hidden">
+            <div class="h-full rounded-full ${idx === 0 ? 'bg-[#56A66C]' : 'bg-[#3A4D41]'}" style="width: ${Math.max(2, Number(item.probability))}%"></div>
+          </div>
+        </div>
+      `).join('');
+
+      return `
+        <div class="screen-enter px-5 pt-5 pb-10">
+          <!-- Top Bar -->
+          <div class="relative flex items-center justify-center h-10 mb-4">
+            <button onclick="navigateTo('scan')" class="absolute left-0 w-9 h-9 rounded-full bg-[#202823] hover:bg-[#2A352E] border border-[#2E3932] flex items-center justify-center text-[#E4E9E6] transition">
+              <i data-lucide="chevron-left" class="w-5 h-5"></i>
+            </button>
+            <h1 class="text-[15px] font-bold text-[#F2F5F3]">ผลการจำแนกสายพันธุ์</h1>
+          </div>
+
+          <!-- Detected Specimen Image -->
+          <div class="relative w-full h-[210px] rounded-[22px] overflow-hidden border border-[#2E3A32] mb-4">
+            <img src="${res.photo.dataUrl}" class="w-full h-full object-cover" alt="${rec.commonName}" />
+            <div class="absolute inset-5 border-2 border-[#65BC7C] rounded-xl pointer-events-none">
+              <span class="inline-block px-2.5 py-0.5 bg-[#56A66C] text-[#111914] text-[10px] font-bold rounded-br-lg rounded-tl-md">
+                AI Confidence • ${res.confidence}%
+              </span>
+            </div>
+          </div>
+
+          <!-- Top-1 Predicted Species Card -->
+          <div class="rounded-[20px] bg-[#1A221D] border border-[#2A342D] p-4 mb-3.5">
+            <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#203627] text-[#65BC7C] text-[10.5px] font-semibold mb-2">
+              <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+              <span>สายพันธุ์ที่มีความน่าจะเป็นสูงสุด</span>
+            </div>
+            <h2 class="text-[20px] font-bold text-[#F2F5F3] mb-0.5">${rec.commonName}</h2>
+            <p class="text-[12.5px] italic text-[#9AA59D] mb-2.5">${rec.scientificName}</p>
+            <div class="text-[11.5px] text-[#8E9991] flex items-center gap-1.5">
+              <i data-lucide="map-pin" class="w-3.5 h-3.5 text-[#65BC7C]"></i>
+              <span>${rec.zone}</span>
+            </div>
+          </div>
+
+          <!-- Top 5 Probabilities from 41 Classes -->
+          <div class="rounded-[20px] bg-[#1A221D] border border-[#2A342D] p-4 mb-4">
+            <div class="text-[12px] font-bold text-[#F2F5F3] mb-3 flex items-center justify-between">
+              <span>ค่าความน่าจะเป็น Top 5 (จาก 41 ชนิด)</span>
+              <i data-lucide="bar-chart-2" class="w-4 h-4 text-[#65BC7C]"></i>
+            </div>
+            <div class="space-y-2.5">
+              ${top5BarsHtml}
+            </div>
+          </div>
+
+          <button onclick="state.detailRecord = state.lastResult.record; navigateTo('detail');" class="w-full py-3.5 rounded-full bg-[#56A66C] hover:bg-[#49945E] text-[#111914] text-[13px] font-bold flex items-center justify-center gap-2 transition shadow-lg">
+            <span>ดูข้อมูลพรรณพืชโดยละเอียด</span>
+            <i data-lucide="arrow-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+      `;
+    }
+
+    function renderDetailScreen() {
+      const rec = state.detailRecord;
+
+      if (!rec) {
+        return `
+          <div class="screen-enter min-h-full flex flex-col px-5 pt-5 pb-10">
+            <div class="relative flex items-center justify-center h-10 mb-6">
+              <button onclick="navigateTo('home')" class="absolute left-0 w-9 h-9 rounded-full bg-[#202823] hover:bg-[#2A352E] border border-[#2E3932] flex items-center justify-center text-[#E4E9E6] transition">
+                <i data-lucide="chevron-left" class="w-5 h-5"></i>
+              </button>
+              <h1 class="text-[15px] font-bold text-[#F2F5F3]">${t('tree_info_header')}</h1>
+            </div>
+
+            <div class="flex-1 flex flex-col items-center justify-center text-center px-4 -mt-12">
+              <div class="w-12 h-12 rounded-full bg-[#222924] border border-[#2E3831] flex items-center justify-center text-[#8E9991] mb-3.5">
+                <i data-lucide="trees" class="w-5 h-5"></i>
+              </div>
+              <h2 class="text-[15px] font-bold text-[#F2F5F3] mb-1.5">${t('no_detail_title')}</h2>
+              <p class="text-[11.5px] leading-relaxed text-[#8E9991] max-w-[270px]">
+                ${t('no_detail_sub')}
+              </p>
+            </div>
+          </div>
+        `;
+      }
+
+      const photoToShow = (state.lastResult && state.lastResult.record.id === rec.id && state.lastResult.photo?.dataUrl)
+        ? `<img src="${state.lastResult.photo.dataUrl}" class="w-full h-full object-cover" alt="${rec.commonName}" />`
+        : getBotanicalSvg(rec.svgType);
+
+      return `
+        <div class="screen-enter px-5 pt-5 pb-12">
+          <div class="relative flex items-center justify-center h-10 mb-4">
+            <button onclick="navigateTo('home')" class="absolute left-0 w-9 h-9 rounded-full bg-[#202823] hover:bg-[#2A352E] border border-[#2E3932] flex items-center justify-center text-[#E4E9E6] transition">
+              <i data-lucide="chevron-left" class="w-5 h-5"></i>
+            </button>
+            <h1 class="text-[15px] font-bold text-[#F2F5F3]">${t('tree_info_header')}</h1>
+          </div>
+
+          <div class="w-full h-[190px] rounded-[22px] overflow-hidden border border-[#2A342D] mb-4">
+            ${photoToShow}
+          </div>
+
+          <div class="mb-4">
+            <span class="text-[10.5px] font-bold uppercase tracking-wider text-[#65BC7C]">${rec.family}</span>
+            <h2 class="text-[22px] font-bold text-[#F2F5F3] leading-tight mt-0.5">${rec.commonName}</h2>
+            <p class="text-[13px] italic text-[#8E9991]">${rec.scientificName}</p>
+          </div>
+
+          <div class="space-y-3">
+            <div class="rounded-[18px] bg-[#1A221D] border border-[#2A342D] p-4">
+              <div class="flex items-center gap-2 text-xs font-bold text-[#F2F5F3] mb-1">
+                <i data-lucide="map-pin" class="w-4 h-4 text-[#65BC7C]"></i>
+                <span>บริเวณที่พบ</span>
+              </div>
+              <p class="text-xs text-[#9AA59D]">${rec.zone}</p>
+            </div>
+
+            <div class="rounded-[18px] bg-[#1A221D] border border-[#2A342D] p-4">
+              <div class="flex items-center gap-2 text-xs font-bold text-[#F2F5F3] mb-1">
+                <i data-lucide="sprout" class="w-4 h-4 text-[#65BC7C]"></i>
+                <span>ลักษณะเด่นและประโยชน์</span>
+              </div>
+              <p class="text-xs leading-relaxed text-[#9AA59D]">${rec.benefits}</p>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAboutScreen() {
+      const scanCount = state.recentScans.length;
+      const catalogCount = state.catalog.length;
+
+      return `
+        <div class="screen-enter px-5 pt-6 pb-28">
+          <div class="mb-5">
+            <h1 class="text-[20px] font-bold text-[#F2F5F3] tracking-tight">${t('about_title')}</h1>
+            <p class="text-[12px] text-[#8E9991] mt-0.5">${t('about_sub')}</p>
+          </div>
+
+          <h2 class="text-[13.5px] font-bold text-[#F2F5F3] mb-2.5">${t('about_sec_1')}</h2>
+          <div class="space-y-2.5 mb-5">
+            <div class="rounded-[18px] bg-[#1A221D] border border-[#2A342D] p-3.5 flex items-start gap-3">
+              <div class="w-9 h-9 rounded-xl bg-[#213327] border border-[#2D4736] flex items-center justify-center text-[#65BC7C] shrink-0 mt-0.5">
+                <i data-lucide="leaf" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h3 class="text-[13px] font-bold text-[#F2F5F3] mb-1">ระบบจำแนกพืช 41 ชนิด</h3>
+                <p class="text-[11px] leading-relaxed text-[#8E9991]">
+                  พัฒนาขึ้นเพื่อช่วยจำแนกสายพันธุ์พืชจากภาพถ่ายใบไม้และลำต้น โดยใช้โมเดลการเรียนรู้ของเครื่องที่ผ่านการฝึกฝนครอบคลุม 41 สายพันธุ์
+                </p>
+              </div>
+            </div>
+
+            <div class="rounded-[18px] bg-[#1A221D] border border-[#2A342D] p-3.5 flex items-start gap-3">
+              <div class="w-9 h-9 rounded-xl bg-[#213327] border border-[#2D4736] flex items-center justify-center text-[#65BC7C] shrink-0 mt-0.5">
+                <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+              </div>
+              <div>
+                <h3 class="text-[13px] font-bold text-[#F2F5F3] mb-1">สถิติการใช้งานปัจจุบัน</h3>
+                <p class="text-[11px] leading-relaxed text-[#8E9991]">
+                  บันทึกการสแกนทั้งหมด ${scanCount} ครั้ง • รายการพรรณพืชในฐานข้อมูล ${catalogCount} ชนิด
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <h2 class="text-[13.5px] font-bold text-[#F2F5F3] mb-2.5">${t('about_sec_2')}</h2>
+          <div class="space-y-2.5">
+            <div class="rounded-[18px] bg-[#1A221D] border border-[#2A342D] p-3.5 flex items-start gap-3">
+              <div class="w-9 h-9 rounded-xl bg-[#213327] border border-[#2D4736] flex items-center justify-center text-[#65BC7C] shrink-0 mt-0.5">
+                <i data-lucide="cpu" class="w-4 h-4"></i>
+              </div>
+              <div class="flex-1">
+                <div class="flex items-center justify-between gap-2 mb-1">
+                  <h3 class="text-[13px] font-bold text-[#F2F5F3]">Teachable Machine & TensorFlow.js</h3>
+                  <button onclick="openModelFilesModal()" class="text-[10.5px] font-semibold text-[#65BC7C] hover:underline">ตั้งค่าไฟล์โมเดล</button>
+                </div>
+                <p class="text-[11px] leading-relaxed text-[#8E9991]">
+                  สถานะโมเดล: ${state.modelStatus === 'ready' ? `เชื่อมต่อแล้ว (${state.modelSource} • ${state.modelClassCount} คลาส)` : 'ยังไม่ได้โหลดไฟล์โมเดล'}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAdminScreen() {
+      if (!state.adminSignedIn) {
+        return `
+          <div class="screen-enter min-h-full bg-[#F7F7F3] text-[#1C221E] px-5 pt-5 pb-12">
+            <div class="relative flex items-center justify-center h-10 mb-5">
+              <button onclick="navigateTo('home')" class="absolute left-0 w-9 h-9 rounded-full bg-[#F0F0EB] hover:bg-[#E4E4DD] border border-[#DFDFD9] flex items-center justify-center text-[#1C221E] transition">
+                <i data-lucide="chevron-left" class="w-5 h-5"></i>
+              </button>
+              <h1 class="text-[15px] font-bold text-[#1C221E]">${t('admin_signin_header')}</h1>
+            </div>
+
+            <div class="rounded-[24px] bg-[#F1F1EC] border border-[#DFDFD9] p-5 mb-4">
+              <h2 class="text-[17px] font-bold text-[#1C221E] mb-1.5">เข้าสู่ระบบเพื่อจัดการข้อมูลพืช</h2>
+              <p class="text-[11px] leading-relaxed text-[#6B726D] mb-5">
+                เพิ่มหรือแก้ไขรายละเอียดทางพฤกษศาสตร์ของพืชทั้ง 41 ชนิดในโมเดล
+              </p>
+
+              <form onsubmit="handleAdminSignIn(event)" class="space-y-4">
+                <div>
+                  <div class="flex items-center justify-between">
+                    <label for="admin-email-input" class="text-[12px] text-[#6B726D]">อีเมลผู้ดูแล</label>
+                    <button type="button" onclick="fillDemoAdminCredentials()" class="text-[10.5px] font-semibold text-[#244F2E] hover:underline">
+                      ใช้บัญชีตัวอย่าง
+                    </button>
+                  </div>
+                  <input id="admin-email-input" type="email" class="w-full py-2 bg-transparent border-b border-[#B7B9B4] focus:border-[#244F2E] text-[13.5px] font-medium text-[#1C221E] focus:outline-none transition" />
+                </div>
+
+                <div>
+                  <label for="admin-pass-input" class="block text-[12px] text-[#6B726D]">รหัสผ่าน</label>
+                  <input id="admin-pass-input" type="password" class="w-full py-2 bg-transparent border-b border-[#B7B9B4] focus:border-[#244F2E] text-[13.5px] font-medium text-[#1C221E] focus:outline-none transition" />
+                </div>
+
+                <button type="submit" class="w-full py-3 rounded-full bg-[#244F2E] hover:bg-[#1B3D23] text-white text-[13px] font-semibold transition shadow-sm">
+                  เข้าสู่ระบบ
+                </button>
+              </form>
+            </div>
+          </div>
+        `;
+      }
+
+      const hasRecords = state.catalog.length > 0;
+      const recordsContentHtml = hasRecords
+        ? `
+          <div class="space-y-2.5 pt-2">
+            <div class="flex items-center justify-between text-[11px] font-semibold text-[#6B726D] px-1">
+              <span>รายการพรรณไม้ทั้งหมด (${state.catalog.length} ชนิด)</span>
+            </div>
+            ${state.catalog.map(rec => `
+              <div class="rounded-2xl bg-white border border-[#E2E2DC] p-3.5 flex items-center gap-3 shadow-2xs">
+                <div class="w-11 h-11 rounded-xl overflow-hidden shrink-0 border border-[#E2E2DC]">
+                  ${getBotanicalSvg(rec.svgType)}
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="text-[13px] font-bold text-[#1C221E] truncate">${rec.commonName}</div>
+                  <div class="text-[11px] italic text-[#6B726D] truncate">${rec.scientificName}</div>
+                  <div class="text-[10px] text-[#244F2E] font-medium mt-0.5">${rec.zone}</div>
+                </div>
+                <button onclick="openAddTreeRecordModal('${rec.id}')" title="แก้ไขข้อมูล" class="w-8 h-8 rounded-full hover:bg-[#F0F0EB] text-[#555B57] flex items-center justify-center transition">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
+                <button onclick="deleteTreeRecord('${rec.id}')" title="ลบรายการ" class="w-8 h-8 rounded-full hover:bg-red-50 text-[#7B827E] hover:text-red-700 flex items-center justify-center transition">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              </div>
+            `).join('')}
+          </div>
+        `
+        : `
+          <div class="flex flex-col items-center justify-center text-center pt-12 pb-10 px-4">
+            <div class="w-12 h-12 rounded-full bg-[#E8E8E2] flex items-center justify-center text-[#777E79] mb-3.5">
+              <i data-lucide="trees" class="w-5 h-5"></i>
+            </div>
+            <h3 class="text-[15px] font-bold text-[#1C221E] mb-1">ยังไม่มีรายการข้อมูลพืช</h3>
+            <p class="text-[11.5px] leading-relaxed text-[#6B726D] max-w-[260px]">
+              เมื่อโหลดไฟล์ metadata.json รายชื่อพืชทั้ง 41 ชนิดจะปรากฏที่นี่โดยอัตโนมัติ
+            </p>
+          </div>
+        `;
+
+      return `
+        <div class="screen-enter min-h-full bg-[#F7F7F3] text-[#1C221E] px-5 pt-5 pb-12">
+          <div class="relative flex items-center justify-center h-10 mb-4">
+            <button onclick="navigateTo('home')" class="absolute left-0 w-9 h-9 rounded-full bg-[#F2F2ED] hover:bg-[#E7E7E0] border border-[#DFDFD9] flex items-center justify-center text-[#1C221E] transition">
+              <i data-lucide="chevron-left" class="w-5 h-5"></i>
+            </button>
+            <h1 class="text-[15px] font-bold text-[#1C221E]">${t('admin_hello_header')}</h1>
+          </div>
+
+          <div class="flex items-center justify-between mb-3.5">
+            <span class="text-[13px] font-bold text-[#1C221E] truncate">${state.adminEmail}</span>
+            <button onclick="signOutAdmin()" class="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#244F2E] hover:underline shrink-0">
+              <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+              <span>ออกจากระบบ</span>
+            </button>
+          </div>
+
+          <button onclick="openAddTreeRecordModal()" class="w-full py-3 rounded-full bg-[#244F2E] hover:bg-[#1B3D23] text-white text-[13px] font-semibold flex items-center justify-center gap-2 transition shadow-sm mb-4">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>เพิ่ม / แก้ไขข้อมูลพรรณพืช</span>
+          </button>
+
+          ${recordsContentHtml}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 10. MASTER RENDER & BOOT
+    // =========================================================================
+    function render() {
+      const container = document.getElementById('screen-container');
+      const shell = document.getElementById('app-shell');
+      const navWrapper = document.getElementById('bottom-nav-wrapper');
+      const light = isLightMode();
+
+      if (light) {
+        shell.classList.remove('bg-[#121814]');
+        shell.classList.add('bg-[#F7F7F3]');
+      } else {
+        shell.classList.remove('bg-[#F7F7F3]');
+        shell.classList.add('bg-[#121814]');
+      }
+
+      switch (state.screen) {
+        case 'home':
+          container.innerHTML = renderHomeScreen();
+          break;
+        case 'scan':
+          container.innerHTML = renderScanScreen();
+          break;
+        case 'result':
+          container.innerHTML = renderResultScreen();
+          break;
+        case 'detail':
+          container.innerHTML = renderDetailScreen();
+          break;
+        case 'about':
+          container.innerHTML = renderAboutScreen();
+          break;
+        case 'admin':
+          container.innerHTML = renderAdminScreen();
+          break;
+      }
+
+      const showBottomNav = ['home', 'scan', 'about'].includes(state.screen);
+      if (showBottomNav) {
+        navWrapper.classList.remove('hidden');
+      } else {
+        navWrapper.classList.add('hidden');
+      }
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const target = btn.getAttribute('data-nav');
+        const label = btn.querySelector('span');
+        if (label && I18N[state.lang]['nav_' + target]) {
+          label.textContent = I18N[state.lang]['nav_' + target];
+        }
+        if (target === state.screen) {
+          btn.classList.add('bg-[#2D3A31]', 'text-[#65BC7C]');
+          btn.classList.remove('text-[#B5BFB8]', 'hover:text-white');
+        } else {
+          btn.classList.remove('bg-[#2D3A31]', 'text-[#65BC7C]');
+          btn.classList.add('text-[#B5BFB8]', 'hover:text-white');
+        }
+      });
+
+      const studioLabel = document.getElementById('studio-screen-label');
+      const studioState = document.getElementById('studio-state-badge');
+      const studioDot = document.getElementById('studio-model-dot');
+      if (studioLabel) studioLabel.textContent = state.screen.toUpperCase();
+      if (studioState) {
+        studioState.textContent = state.modelStatus === 'ready'
+          ? `AI Ready (${state.modelClassCount} sp.)`
+          : 'Load Model Files';
+      }
+      if (studioDot) {
+        studioDot.className = state.modelStatus === 'ready'
+          ? 'inline-block w-2 h-2 rounded-full bg-[#56A66C]'
+          : 'inline-block w-2 h-2 rounded-full bg-amber-400';
+      }
+
+      document.querySelectorAll('.quick-pill').forEach(pill => {
+        const q = pill.getAttribute('data-quick');
+        if (q === state.screen) {
+          pill.classList.add('bg-[#243229]', 'text-[#65BC7C]');
+          pill.classList.remove('text-[#8E9991]', 'hover:text-white');
+        } else {
+          pill.classList.remove('bg-[#243229]', 'text-[#65BC7C]');
+          pill.classList.add('text-[#8E9991]', 'hover:text-white');
+        }
+      });
+
+      const themeIcon = document.getElementById('studio-theme-icon');
+      if (themeIcon) {
+        themeIcon.setAttribute('data-lucide', light ? 'sun' : 'moon');
+      }
+
+      lucide.createIcons();
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      render();
+      loadTeachableMachineModel();
+    });
+  </script>
+</body>
+</html>
